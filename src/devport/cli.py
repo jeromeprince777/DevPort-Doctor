@@ -13,6 +13,7 @@ from devport.inspectors.connectivity import check_localhost_port
 from devport.inspectors.docker import inspect_docker
 from devport.inspectors.ports import list_listening_ports
 from devport.inspectors.wsl import inspect_wsl
+from devport.mcp_server import run_mcp_server
 from devport.models import (
     ConnectivityStatus,
     DockerDaemonStatus,
@@ -275,6 +276,12 @@ def wsl(
         )
 
     console.print(table)
+
+
+@app.command()
+def mcp() -> None:
+    """Start the read-only DevPort Doctor MCP server (stdio)."""
+    run_mcp_server()
 
 
 if __name__ == "__main__":
