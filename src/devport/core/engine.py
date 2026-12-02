@@ -10,6 +10,7 @@ from devport.core.rules import evaluate_diagnosis
 from devport.inspectors.connectivity import check_tcp_connection
 from devport.inspectors.docker import inspect_docker
 from devport.inspectors.ports import list_listening_ports
+from devport.inspectors.wsl import inspect_wsl
 from devport.models import (
     CheckResult,
     CheckStatus,
@@ -19,6 +20,8 @@ from devport.models import (
     DockerDaemonStatus,
     DockerInspectionResult,
     PortBinding,
+    WslInspectionResult,
+    WslStatus,
 )
 
 LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "0.0.0.0"})
@@ -26,6 +29,7 @@ LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "0.0.0.0"})
 PortLister = Callable[[int | None], list[PortBinding]]
 TcpChecker = Callable[[str, int, float, socket.AddressFamily], ConnectionAttempt]
 DockerInspector = Callable[[], DockerInspectionResult]
+WslInspector = Callable[[], WslInspectionResult]
 
 
 def validate_local_target(host: str, port: int) -> str:
@@ -261,6 +265,70 @@ def _check_docker(
     )
 
 
+def _check_wsl(
+    port: int,
+    has_open_connection: bool,
+    wsl_inspector: WslInspector,
+) -> tuple[CheckResult, WslInspectionResult]:
+    """Inspect WSL distributions for listeners matching the target port."""
+    start = time.perf_counter()
+    result = wsl_inspector()
+    duration_ms = round((time.perf_counter() - start) * 1000, 2)
+
+    if result.status != WslStatus.AVAILABLE:
+        reason = result.status.value.lower().replace("_", " ")
+        return (
+            CheckResult(
+                check_id="wsl_diagnostics",
+                title="WSL diagnostics",
+                status=CheckStatus.SKIP,
+                message=f"WSL diagnostics skipped ({reason}).",
+                evidence=[result.error] if result.error else [],
+                duration_ms=duration_ms,
+            ),
+            result,
+        )
+
+    matching = [d for d in result.distros if port in d.listening_ports]
+    if matching:
+        evidence = [f"{d.name} (WSL{d.version}, {d.state}): listening on {port}" for d in matching]
+        if not has_open_connection:
+            return (
+                CheckResult(
+                    check_id="wsl_diagnostics",
+                    title="WSL diagnostics",
+                    status=CheckStatus.WARN,
+                    message=f"Port {port} is listening in WSL, but Windows localhost failed.",
+                    evidence=evidence,
+                    recommendation="Bind the WSL service to 0.0.0.0 and check .wslconfig.",
+                    duration_ms=duration_ms,
+                ),
+                result,
+            )
+        return (
+            CheckResult(
+                check_id="wsl_diagnostics",
+                title="WSL diagnostics",
+                status=CheckStatus.PASS,
+                message=f"Port {port} is listening in WSL and reachable from localhost.",
+                evidence=evidence,
+                duration_ms=duration_ms,
+            ),
+            result,
+        )
+
+    return (
+        CheckResult(
+            check_id="wsl_diagnostics",
+            title="WSL diagnostics",
+            status=CheckStatus.PASS,
+            message=f"WSL is available; no running distro is listening on port {port}.",
+            duration_ms=duration_ms,
+        ),
+        result,
+    )
+
+
 def diagnose_port(
     port: int,
     host: str = "localhost",
@@ -269,6 +337,7 @@ def diagnose_port(
     tcp_checker: TcpChecker = check_tcp_connection,
     resolver: Callable[..., Sequence[tuple[object, ...]]] = socket.getaddrinfo,
     docker_inspector: DockerInspector = inspect_docker,
+    wsl_inspector: WslInspector = inspect_wsl,
 ) -> DiagnosticReport:
     """Run all diagnostic checks for a local host and port."""
     normalized_host = validate_local_target(host, port)
@@ -277,6 +346,8 @@ def diagnose_port(
     conn_check, attempts = _check_connectivity(normalized_host, port, timeout, tcp_checker)
     proc_check, bindings, perm_denied = _check_listening_process(port, port_lister)
     docker_check, docker_result = _check_docker(port, docker_inspector)
+    has_open = any(a.status == ConnectivityStatus.OPEN for a in attempts)
+    wsl_check, wsl_result = _check_wsl(port, has_open, wsl_inspector)
 
     likely_cause, recommendation = evaluate_diagnosis(
         port=port,
@@ -284,13 +355,14 @@ def diagnose_port(
         attempts=attempts,
         socket_permission_denied=perm_denied,
         docker_result=docker_result,
+        wsl_result=wsl_result,
     )
 
     return DiagnosticReport(
         target=f"{normalized_host}:{port}",
         host=normalized_host,
         port=port,
-        checks=[host_check, conn_check, proc_check, docker_check],
+        checks=[host_check, conn_check, proc_check, docker_check, wsl_check],
         likely_cause=likely_cause,
         recommendation=recommendation,
         bindings=bindings,

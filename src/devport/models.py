@@ -59,6 +59,7 @@ class ReportFormat(StrEnum):
 
     TERMINAL = "terminal"
     JSON = "json"
+    MARKDOWN = "markdown"
 
 
 class CheckResult(BaseModel):
@@ -121,4 +122,33 @@ class DockerInspectionResult(BaseModel):
 
     status: DockerDaemonStatus
     containers: list[DockerContainerInfo] = Field(default_factory=list)
+    error: str | None = None
+
+
+class WslStatus(StrEnum):
+    """Availability status of Windows Subsystem for Linux."""
+
+    AVAILABLE = "AVAILABLE"
+    UNSUPPORTED_PLATFORM = "UNSUPPORTED_PLATFORM"
+    NOT_INSTALLED = "NOT_INSTALLED"
+    NO_DISTROS = "NO_DISTROS"
+    TIMEOUT = "TIMEOUT"
+    ERROR = "ERROR"
+
+
+class WslDistroInfo(BaseModel):
+    """Represents an installed WSL distribution and its listening TCP ports."""
+
+    name: str
+    state: str
+    version: int
+    is_default: bool = False
+    listening_ports: list[int] = Field(default_factory=list)
+
+
+class WslInspectionResult(BaseModel):
+    """Result of inspecting local WSL distributions and listening ports."""
+
+    status: WslStatus
+    distros: list[WslDistroInfo] = Field(default_factory=list)
     error: str | None = None
