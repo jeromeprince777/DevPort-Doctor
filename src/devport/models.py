@@ -84,3 +84,41 @@ class DiagnosticReport(BaseModel):
     recommendation: str
     bindings: list[PortBinding] = Field(default_factory=list)
     connectivity: list[ConnectionAttempt] = Field(default_factory=list)
+
+
+class DockerDaemonStatus(StrEnum):
+    """Availability status of the local Docker CLI and daemon."""
+
+    AVAILABLE = "AVAILABLE"
+    NOT_INSTALLED = "NOT_INSTALLED"
+    DAEMON_UNAVAILABLE = "DAEMON_UNAVAILABLE"
+    TIMEOUT = "TIMEOUT"
+    ERROR = "ERROR"
+
+
+class DockerPortMapping(BaseModel):
+    """Represents a container port binding or exposed port."""
+
+    host_ip: str | None = None
+    host_port: int | None = Field(default=None, ge=1, le=65535)
+    container_port: int = Field(ge=1, le=65535)
+    protocol: str = "tcp"
+    published: bool = False
+
+
+class DockerContainerInfo(BaseModel):
+    """Summary of a running Docker container and its ports."""
+
+    container_id: str
+    name: str
+    image: str
+    state: str = "running"
+    ports: list[DockerPortMapping] = Field(default_factory=list)
+
+
+class DockerInspectionResult(BaseModel):
+    """Result of inspecting the local Docker daemon and containers."""
+
+    status: DockerDaemonStatus
+    containers: list[DockerContainerInfo] = Field(default_factory=list)
+    error: str | None = None
