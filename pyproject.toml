@@ -17,7 +17,7 @@ dependencies = [
 ]
 
 [project.scripts]
-devport-doctor = "devport_doctor.cli:app"
+devport = "devport.cli:app"
 
 [dependency-groups]
 dev = [
@@ -31,7 +31,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/devport_doctor"]
+packages = ["src/devport"]
 
 [tool.ruff]
 line-length = 100
