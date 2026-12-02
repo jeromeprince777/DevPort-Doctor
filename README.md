@@ -1,13 +1,16 @@
 # DevPort Doctor
 
-Diagnose local development ports, processes, and connectivity issues with a fast CLI and MCP integration for AI coding agents.
+Local-first CLI and MCP toolkit for diagnosing port conflicts, localhost connectivity failures, Docker port mappings, and WSL networking issues.
 
-## Features (Planned)
-- Inspect active ports and processes (`psutil`)
-- Test TCP/IP & local connectivity (`socket`)
-- Diagnose Docker, WSL, and OS networking (`subprocess`)
-- Structured diagnostic reports (`Pydantic`)
-- MCP server integration for AI coding agents (`mcp`)
+## Why DevPort Doctor?
+
+Most port utilities only kill processes (`killport`, `kill-port`) or print raw socket tables (`netstat`, `lsof`). **DevPort Doctor** performs read-only, evidence-based diagnostics across your local stack:
+
+- **Process & Port Inspection** — Identify listening TCP ports, owning processes, and PIDs.
+- **Connectivity Diagnostics** — Detect occupied ports, connection refusals, timeouts, and IPv4 (`127.0.0.1`) vs. IPv6 (`::1`) binding mismatches.
+- **Docker & WSL Awareness** — Inspect published container port mappings and Windows-to-WSL connectivity.
+- **Structured Output** — Rich terminal summaries, JSON reports, and sanitized Markdown exports.
+- **MCP Integration** — Expose read-only diagnostic tools to AI coding agents without requiring external APIs.
 
 ## Quick Start
 
@@ -16,8 +19,8 @@ Diagnose local development ports, processes, and connectivity issues with a fast
 uv sync
 
 # Run the CLI
-uv run devport-doctor --help
-uv run devport-doctor version
+uv run devport --help
+uv run devport --version
 ```
 
 ## Development
@@ -32,6 +35,9 @@ uv run pyright
 
 # Run tests
 uv run pytest
+
+# Build wheel and source distribution
+uv build
 ```
 
 ## License
