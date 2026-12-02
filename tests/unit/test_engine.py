@@ -1,0 +1,158 @@
+"""Unit tests for the diagnostic engine and rules."""
+
+import socket
+
+import psutil
+import pytest
+
+from devport.core.engine import diagnose_port, validate_local_target
+from devport.models import (
+    CheckStatus,
+    ConnectionAttempt,
+    ConnectivityStatus,
+    IPVersion,
+    PortBinding,
+)
+
+
+def _fake_resolver(*_args: object, **_kwargs: object) -> list[tuple[object, ...]]:
+    return [
+        (socket.AF_INET, socket.SOCK_STREAM, 0, "", ("127.0.0.1", 0)),
+        (socket.AF_INET6, socket.SOCK_STREAM, 0, "", ("::1", 0, 0, 0)),
+    ]
+
+
+def test_validate_local_target_rejects_remote_hosts() -> None:
+    """Non-local hosts are rejected for security."""
+    with pytest.raises(ValueError, match="not supported"):
+        validate_local_target("example.com", 3000)
+
+    assert validate_local_target(" LocalHost ", 3000) == "localhost"
+
+
+def test_diagnose_port_healthy_listener() -> None:
+    """Active listener accepting both IPv4 and IPv6 produces PASS checks."""
+    bindings = [
+        PortBinding(
+            port=3000, host="0.0.0.0", ip_version=IPVersion.IPV4, pid=42, process_name="node"
+        )
+    ]
+
+    def fake_tcp(
+        host: str, port: int, timeout: float, family: socket.AddressFamily
+    ) -> ConnectionAttempt:
+        ip_ver = IPVersion.IPV6 if family == socket.AF_INET6 else IPVersion.IPV4
+        return ConnectionAttempt(
+            host=host, port=port, ip_version=ip_ver, status=ConnectivityStatus.OPEN, latency_ms=0.5
+        )
+
+    report = diagnose_port(
+        port=3000,
+        port_lister=lambda _p: bindings,
+        tcp_checker=fake_tcp,
+        resolver=_fake_resolver,
+    )
+
+    statuses = {c.check_id: c.status for c in report.checks}
+    assert statuses["host_resolution"] == CheckStatus.PASS
+    assert statuses["tcp_connectivity"] == CheckStatus.PASS
+    assert statuses["listening_process"] == CheckStatus.PASS
+    assert statuses["docker_diagnostics"] == CheckStatus.SKIP
+    assert "node (PID 42)" in report.likely_cause
+
+
+def test_diagnose_port_ipv4_ipv6_mismatch() -> None:
+    """Open IPv4 + refused IPv6 yields WARN and identifies IPv4/IPv6 mismatch."""
+    bindings = [
+        PortBinding(
+            port=3000, host="127.0.0.1", ip_version=IPVersion.IPV4, pid=99, process_name="vite"
+        )
+    ]
+
+    def fake_tcp(
+        host: str, port: int, timeout: float, family: socket.AddressFamily
+    ) -> ConnectionAttempt:
+        if family == socket.AF_INET:
+            return ConnectionAttempt(
+                host=host,
+                port=port,
+                ip_version=IPVersion.IPV4,
+                status=ConnectivityStatus.OPEN,
+                latency_ms=0.4,
+            )
+        return ConnectionAttempt(
+            host=host,
+            port=port,
+            ip_version=IPVersion.IPV6,
+            status=ConnectivityStatus.REFUSED,
+            error="refused",
+        )
+
+    report = diagnose_port(
+        port=3000,
+        port_lister=lambda _p: bindings,
+        tcp_checker=fake_tcp,
+        resolver=_fake_resolver,
+    )
+
+    conn_check = next(c for c in report.checks if c.check_id == "tcp_connectivity")
+    assert conn_check.status == CheckStatus.WARN
+    assert "IPv4/IPv6 binding mismatch" in report.likely_cause
+
+
+def test_diagnose_port_unused_port() -> None:
+    """No listener and refused connections yield FAIL with clear cause."""
+
+    def fake_tcp(
+        host: str, port: int, timeout: float, family: socket.AddressFamily
+    ) -> ConnectionAttempt:
+        ip_ver = IPVersion.IPV6 if family == socket.AF_INET6 else IPVersion.IPV4
+        return ConnectionAttempt(
+            host=host,
+            port=port,
+            ip_version=ip_ver,
+            status=ConnectivityStatus.REFUSED,
+            error="refused",
+        )
+
+    report = diagnose_port(
+        port=3000,
+        port_lister=lambda _p: [],
+        tcp_checker=fake_tcp,
+        resolver=_fake_resolver,
+    )
+
+    statuses = {c.check_id: c.status for c in report.checks}
+    assert statuses["tcp_connectivity"] == CheckStatus.FAIL
+    assert statuses["listening_process"] == CheckStatus.FAIL
+    assert "No accessible process is listening on TCP port 3000" in report.likely_cause
+
+
+def test_diagnose_port_permission_denied_marks_unknown() -> None:
+    """psutil.AccessDenied marks listening_process as UNKNOWN rather than FAIL."""
+
+    def raise_denied(_p: int | None) -> list[PortBinding]:
+        raise psutil.AccessDenied(0)
+
+    def fake_tcp(
+        host: str, port: int, timeout: float, family: socket.AddressFamily
+    ) -> ConnectionAttempt:
+        ip_ver = IPVersion.IPV6 if family == socket.AF_INET6 else IPVersion.IPV4
+        return ConnectionAttempt(
+            host=host,
+            port=port,
+            ip_version=ip_ver,
+            status=ConnectivityStatus.REFUSED,
+            error="refused",
+        )
+
+    report = diagnose_port(
+        port=445,
+        port_lister=raise_denied,
+        tcp_checker=fake_tcp,
+        resolver=_fake_resolver,
+    )
+
+    proc_check = next(c for c in report.checks if c.check_id == "listening_process")
+    assert proc_check.status == CheckStatus.UNKNOWN
+    assert "Permission denied" in report.likely_cause

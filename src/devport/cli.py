@@ -8,9 +8,12 @@ from rich.console import Console
 from rich.table import Table
 
 from devport import __version__
+from devport.core.engine import diagnose_port
 from devport.inspectors.connectivity import check_localhost_port
 from devport.inspectors.ports import list_listening_ports
-from devport.models import ConnectivityStatus, PortBinding
+from devport.models import ConnectivityStatus, PortBinding, ReportFormat
+from devport.reporters.json_report import render_json_report
+from devport.reporters.terminal import render_terminal_report
 
 app = typer.Typer(
     name="devport",
@@ -146,6 +149,38 @@ def inspect(
         )
 
     console.print(conn_table)
+
+
+@app.command()
+def doctor(
+    port: Annotated[
+        int,
+        typer.Argument(min=1, max=65535, help="TCP port number to diagnose (1-65535)."),
+    ],
+    host: Annotated[
+        str,
+        typer.Option("--host", "-H", help="Local target host (localhost, 127.0.0.1, ::1)."),
+    ] = "localhost",
+    output_format: Annotated[
+        ReportFormat,
+        typer.Option("--format", "-f", help="Output format: terminal or json."),
+    ] = ReportFormat.TERMINAL,
+    timeout: Annotated[
+        float,
+        typer.Option("--timeout", "-t", min=0.1, max=30.0, help="Socket timeout in seconds."),
+    ] = 2.5,
+) -> None:
+    """Run evidence-based diagnostics for a local port."""
+    try:
+        report = diagnose_port(port=port, host=host, timeout=timeout)
+    except ValueError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=2) from None
+
+    if output_format == ReportFormat.JSON:
+        typer.echo(render_json_report(report))
+    else:
+        render_terminal_report(report, console=console)
 
 
 if __name__ == "__main__":
