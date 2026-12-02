@@ -1,0 +1,216 @@
+"""Shared diagnostic engine used by both CLI and MCP interfaces."""
+
+import socket
+import time
+from collections.abc import Callable, Sequence
+
+import psutil
+
+from devport.core.rules import evaluate_diagnosis
+from devport.inspectors.connectivity import check_tcp_connection
+from devport.inspectors.ports import list_listening_ports
+from devport.models import (
+    CheckResult,
+    CheckStatus,
+    ConnectionAttempt,
+    ConnectivityStatus,
+    DiagnosticReport,
+    PortBinding,
+)
+
+LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "0.0.0.0"})
+
+PortLister = Callable[[int | None], list[PortBinding]]
+TcpChecker = Callable[[str, int, float, socket.AddressFamily], ConnectionAttempt]
+
+
+def validate_local_target(host: str, port: int) -> str:
+    """Validate and normalize a local development host and TCP port."""
+    normalized = host.strip().lower()
+    if normalized not in LOCAL_HOSTS:
+        allowed = ", ".join(sorted(LOCAL_HOSTS))
+        raise ValueError(f"Host '{host}' is not supported. Allowed local targets: {allowed}")
+    if not (1 <= port <= 65535):
+        raise ValueError(f"Port must be between 1 and 65535, got {port}")
+    return normalized
+
+
+def _check_host_resolution(
+    host: str,
+    port: int,
+    resolver: Callable[..., Sequence[tuple[object, ...]]],
+) -> CheckResult:
+    """Verify local hostname resolution via getaddrinfo."""
+    start = time.perf_counter()
+    lookup_host = "127.0.0.1" if host == "0.0.0.0" else host
+    try:
+        entries = resolver(lookup_host, port, type=socket.SOCK_STREAM)
+        duration_ms = round((time.perf_counter() - start) * 1000, 2)
+        addresses = list(dict.fromkeys(str(entry[4][0]) for entry in entries if len(entry) > 4))  # type: ignore[index]
+        return CheckResult(
+            check_id="host_resolution",
+            title="Host resolution",
+            status=CheckStatus.PASS,
+            message=f"Resolved '{host}' to {', '.join(addresses) or lookup_host}.",
+            evidence=addresses,
+            duration_ms=duration_ms,
+        )
+    except OSError as exc:
+        duration_ms = round((time.perf_counter() - start) * 1000, 2)
+        return CheckResult(
+            check_id="host_resolution",
+            title="Host resolution",
+            status=CheckStatus.FAIL,
+            message=f"Failed to resolve '{host}': {exc}",
+            recommendation="Verify your hosts file and local loopback configuration.",
+            duration_ms=duration_ms,
+        )
+
+
+def _targets_for_host(host: str) -> list[tuple[str, socket.AddressFamily]]:
+    """Select IPv4/IPv6 socket targets for a validated local host."""
+    if host == "localhost":
+        return [("127.0.0.1", socket.AF_INET), ("::1", socket.AF_INET6)]
+    if host == "::1":
+        return [("::1", socket.AF_INET6)]
+    return [("127.0.0.1", socket.AF_INET)]
+
+
+def _check_connectivity(
+    host: str,
+    port: int,
+    timeout: float,
+    tcp_checker: TcpChecker,
+) -> tuple[CheckResult, list[ConnectionAttempt]]:
+    """Run TCP connection probes against the local target."""
+    start = time.perf_counter()
+    attempts = [
+        tcp_checker(target_host, port, timeout, family)
+        for target_host, family in _targets_for_host(host)
+    ]
+    duration_ms = round((time.perf_counter() - start) * 1000, 2)
+
+    open_count = sum(1 for a in attempts if a.status == ConnectivityStatus.OPEN)
+    evidence = [f"{a.host}:{a.port} ({a.ip_version.value}) -> {a.status.value}" for a in attempts]
+
+    if open_count == len(attempts):
+        status = CheckStatus.PASS
+        message = f"TCP connection succeeded on all tested targets for port {port}."
+    elif open_count > 0:
+        status = CheckStatus.WARN
+        message = (
+            f"TCP connection succeeded on {open_count}/{len(attempts)} "
+            "targets (IPv4/IPv6 mismatch)."
+        )
+    else:
+        status = CheckStatus.FAIL
+        message = f"TCP connection failed on all tested targets for port {port}."
+
+    return (
+        CheckResult(
+            check_id="tcp_connectivity",
+            title="TCP connection",
+            status=status,
+            message=message,
+            evidence=evidence,
+            duration_ms=duration_ms,
+        ),
+        attempts,
+    )
+
+
+def _check_listening_process(
+    port: int,
+    port_lister: PortLister,
+) -> tuple[CheckResult, list[PortBinding], bool]:
+    """Inspect whether any local process is listening on the target port."""
+    start = time.perf_counter()
+    try:
+        bindings = port_lister(port)
+    except psutil.AccessDenied:
+        duration_ms = round((time.perf_counter() - start) * 1000, 2)
+        return (
+            CheckResult(
+                check_id="listening_process",
+                title="Listening process",
+                status=CheckStatus.UNKNOWN,
+                message="Permission denied while inspecting system sockets.",
+                recommendation="Re-run with elevated privileges to inspect protected sockets.",
+                duration_ms=duration_ms,
+            ),
+            [],
+            True,
+        )
+
+    duration_ms = round((time.perf_counter() - start) * 1000, 2)
+    if not bindings:
+        return (
+            CheckResult(
+                check_id="listening_process",
+                title="Listening process",
+                status=CheckStatus.FAIL,
+                message=f"No accessible process is listening on TCP port {port}.",
+                duration_ms=duration_ms,
+            ),
+            [],
+            False,
+        )
+
+    evidence = [
+        f"{b.host}:{b.port} ({b.ip_version.value}) PID={b.pid} "
+        f"process={'<access denied>' if b.access_denied else (b.process_name or 'unknown')}"
+        for b in bindings
+    ]
+    has_denied = any(b.access_denied for b in bindings)
+    return (
+        CheckResult(
+            check_id="listening_process",
+            title="Listening process",
+            status=CheckStatus.WARN if has_denied else CheckStatus.PASS,
+            message=f"Found {len(bindings)} listening socket(s) on port {port}.",
+            evidence=evidence,
+            duration_ms=duration_ms,
+        ),
+        bindings,
+        False,
+    )
+
+
+def diagnose_port(
+    port: int,
+    host: str = "localhost",
+    timeout: float = 2.5,
+    port_lister: PortLister = list_listening_ports,
+    tcp_checker: TcpChecker = check_tcp_connection,
+    resolver: Callable[..., Sequence[tuple[object, ...]]] = socket.getaddrinfo,
+) -> DiagnosticReport:
+    """Run all P0 diagnostic checks for a local host and port."""
+    normalized_host = validate_local_target(host, port)
+
+    host_check = _check_host_resolution(normalized_host, port, resolver)
+    conn_check, attempts = _check_connectivity(normalized_host, port, timeout, tcp_checker)
+    proc_check, bindings, perm_denied = _check_listening_process(port, port_lister)
+    docker_skip = CheckResult(
+        check_id="docker_diagnostics",
+        title="Docker diagnostics",
+        status=CheckStatus.SKIP,
+        message="Docker inspection is not enabled in this command.",
+    )
+
+    likely_cause, recommendation = evaluate_diagnosis(
+        port=port,
+        bindings=bindings,
+        attempts=attempts,
+        socket_permission_denied=perm_denied,
+    )
+
+    return DiagnosticReport(
+        target=f"{normalized_host}:{port}",
+        host=normalized_host,
+        port=port,
+        checks=[host_check, conn_check, proc_check, docker_skip],
+        likely_cause=likely_cause,
+        recommendation=recommendation,
+        bindings=bindings,
+        connectivity=attempts,
+    )
