@@ -10,8 +10,9 @@ from rich.table import Table
 from devport import __version__
 from devport.core.engine import diagnose_port
 from devport.inspectors.connectivity import check_localhost_port
+from devport.inspectors.docker import inspect_docker
 from devport.inspectors.ports import list_listening_ports
-from devport.models import ConnectivityStatus, PortBinding, ReportFormat
+from devport.models import ConnectivityStatus, DockerDaemonStatus, PortBinding, ReportFormat
 from devport.reporters.json_report import render_json_report
 from devport.reporters.terminal import render_terminal_report
 
@@ -181,6 +182,52 @@ def doctor(
         typer.echo(render_json_report(report))
     else:
         render_terminal_report(report, console=console)
+
+
+@app.command()
+def docker(
+    timeout: Annotated[
+        float,
+        typer.Option("--timeout", "-t", min=0.5, max=30.0, help="Docker CLI timeout in seconds."),
+    ] = 5.0,
+) -> None:
+    """Inspect Docker daemon availability and running container port mappings."""
+    result = inspect_docker(timeout=timeout)
+    if result.status != DockerDaemonStatus.AVAILABLE:
+        console.print(f"[yellow]Docker status: {result.status.value}[/yellow]")
+        if result.error:
+            console.print(f"[dim]{result.error}[/dim]")
+        return
+
+    if not result.containers:
+        console.print("[green]Docker daemon is running.[/green] No running containers found.")
+        return
+
+    table = Table(title="Running Docker Containers")
+    table.add_column("Container", style="cyan")
+    table.add_column("Image", style="magenta")
+    table.add_column("State", style="green")
+    table.add_column("Ports", style="white")
+
+    for container in result.containers:
+        port_parts = []
+        for mapping in container.ports:
+            if mapping.published:
+                host_ip = mapping.host_ip or "0.0.0.0"
+                port_parts.append(
+                    f"{host_ip}:{mapping.host_port}->{mapping.container_port}/{mapping.protocol}"
+                )
+            else:
+                port_parts.append(f"{mapping.container_port}/{mapping.protocol} (unpublished)")
+
+        table.add_row(
+            container.name,
+            container.image,
+            container.state,
+            ", ".join(port_parts) if port_parts else "-",
+        )
+
+    console.print(table)
 
 
 if __name__ == "__main__":

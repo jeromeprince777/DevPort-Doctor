@@ -10,9 +10,17 @@ from devport.models import (
     CheckStatus,
     ConnectionAttempt,
     ConnectivityStatus,
+    DockerContainerInfo,
+    DockerDaemonStatus,
+    DockerInspectionResult,
+    DockerPortMapping,
     IPVersion,
     PortBinding,
 )
+
+
+def _no_docker() -> DockerInspectionResult:
+    return DockerInspectionResult(status=DockerDaemonStatus.NOT_INSTALLED)
 
 
 def _fake_resolver(*_args: object, **_kwargs: object) -> list[tuple[object, ...]]:
@@ -51,6 +59,7 @@ def test_diagnose_port_healthy_listener() -> None:
         port_lister=lambda _p: bindings,
         tcp_checker=fake_tcp,
         resolver=_fake_resolver,
+        docker_inspector=_no_docker,
     )
 
     statuses = {c.check_id: c.status for c in report.checks}
@@ -93,6 +102,7 @@ def test_diagnose_port_ipv4_ipv6_mismatch() -> None:
         port_lister=lambda _p: bindings,
         tcp_checker=fake_tcp,
         resolver=_fake_resolver,
+        docker_inspector=_no_docker,
     )
 
     conn_check = next(c for c in report.checks if c.check_id == "tcp_connectivity")
@@ -156,3 +166,44 @@ def test_diagnose_port_permission_denied_marks_unknown() -> None:
     proc_check = next(c for c in report.checks if c.check_id == "listening_process")
     assert proc_check.status == CheckStatus.UNKNOWN
     assert "Permission denied" in report.likely_cause
+
+
+def test_diagnose_port_detects_unpublished_docker_port() -> None:
+    """Unpublished container port yields WARN and Docker-specific diagnosis."""
+
+    def fake_tcp(
+        host: str, port: int, timeout: float, family: socket.AddressFamily
+    ) -> ConnectionAttempt:
+        ip_ver = IPVersion.IPV6 if family == socket.AF_INET6 else IPVersion.IPV4
+        return ConnectionAttempt(
+            host=host,
+            port=port,
+            ip_version=ip_ver,
+            status=ConnectivityStatus.REFUSED,
+            error="refused",
+        )
+
+    docker_res = DockerInspectionResult(
+        status=DockerDaemonStatus.AVAILABLE,
+        containers=[
+            DockerContainerInfo(
+                container_id="c1",
+                name="api-server",
+                image="node:20",
+                ports=[DockerPortMapping(container_port=3000, published=False)],
+            )
+        ],
+    )
+
+    report = diagnose_port(
+        port=3000,
+        port_lister=lambda _p: [],
+        tcp_checker=fake_tcp,
+        resolver=_fake_resolver,
+        docker_inspector=lambda: docker_res,
+    )
+
+    docker_check = next(c for c in report.checks if c.check_id == "docker_diagnostics")
+    assert docker_check.status == CheckStatus.WARN
+    assert "api-server" in report.likely_cause
+    assert "-p 3000:3000" in report.recommendation

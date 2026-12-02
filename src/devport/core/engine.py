@@ -8,6 +8,7 @@ import psutil
 
 from devport.core.rules import evaluate_diagnosis
 from devport.inspectors.connectivity import check_tcp_connection
+from devport.inspectors.docker import inspect_docker
 from devport.inspectors.ports import list_listening_ports
 from devport.models import (
     CheckResult,
@@ -15,6 +16,8 @@ from devport.models import (
     ConnectionAttempt,
     ConnectivityStatus,
     DiagnosticReport,
+    DockerDaemonStatus,
+    DockerInspectionResult,
     PortBinding,
 )
 
@@ -22,6 +25,7 @@ LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "0.0.0.0"})
 
 PortLister = Callable[[int | None], list[PortBinding]]
 TcpChecker = Callable[[str, int, float, socket.AddressFamily], ConnectionAttempt]
+DockerInspector = Callable[[], DockerInspectionResult]
 
 
 def validate_local_target(host: str, port: int) -> str:
@@ -176,6 +180,87 @@ def _check_listening_process(
     )
 
 
+def _check_docker(
+    port: int,
+    docker_inspector: DockerInspector,
+) -> tuple[CheckResult, DockerInspectionResult]:
+    """Inspect Docker containers for port mappings matching the target port."""
+    start = time.perf_counter()
+    result = docker_inspector()
+    duration_ms = round((time.perf_counter() - start) * 1000, 2)
+
+    if result.status != DockerDaemonStatus.AVAILABLE:
+        reason = result.status.value.lower().replace("_", " ")
+        return (
+            CheckResult(
+                check_id="docker_diagnostics",
+                title="Docker diagnostics",
+                status=CheckStatus.SKIP,
+                message=f"Docker diagnostics skipped ({reason}).",
+                evidence=[result.error] if result.error else [],
+                duration_ms=duration_ms,
+            ),
+            result,
+        )
+
+    published_evidence: list[str] = []
+    unpublished_evidence: list[str] = []
+
+    for container in result.containers:
+        for mapping in container.ports:
+            if mapping.published and mapping.host_port == port:
+                host_ip = mapping.host_ip or "0.0.0.0"
+                published_evidence.append(
+                    f"{container.name} ({container.image}): "
+                    f"{host_ip}:{mapping.host_port}->{mapping.container_port}/{mapping.protocol}"
+                )
+            elif not mapping.published and mapping.container_port == port:
+                unpublished_evidence.append(
+                    f"{container.name} ({container.image}): "
+                    f"{mapping.container_port}/{mapping.protocol} (not published to host)"
+                )
+
+    if published_evidence:
+        return (
+            CheckResult(
+                check_id="docker_diagnostics",
+                title="Docker diagnostics",
+                status=CheckStatus.PASS,
+                message=(
+                    f"Found {len(published_evidence)} published Docker mapping(s) for port {port}."
+                ),
+                evidence=published_evidence,
+                duration_ms=duration_ms,
+            ),
+            result,
+        )
+
+    if unpublished_evidence:
+        return (
+            CheckResult(
+                check_id="docker_diagnostics",
+                title="Docker diagnostics",
+                status=CheckStatus.WARN,
+                message=f"Container exposes port {port} internally without host publishing.",
+                evidence=unpublished_evidence,
+                recommendation=f"Publish the port using `-p {port}:{port}`.",
+                duration_ms=duration_ms,
+            ),
+            result,
+        )
+
+    return (
+        CheckResult(
+            check_id="docker_diagnostics",
+            title="Docker diagnostics",
+            status=CheckStatus.PASS,
+            message=f"Docker daemon is running; no container is mapped to port {port}.",
+            duration_ms=duration_ms,
+        ),
+        result,
+    )
+
+
 def diagnose_port(
     port: int,
     host: str = "localhost",
@@ -183,32 +268,29 @@ def diagnose_port(
     port_lister: PortLister = list_listening_ports,
     tcp_checker: TcpChecker = check_tcp_connection,
     resolver: Callable[..., Sequence[tuple[object, ...]]] = socket.getaddrinfo,
+    docker_inspector: DockerInspector = inspect_docker,
 ) -> DiagnosticReport:
-    """Run all P0 diagnostic checks for a local host and port."""
+    """Run all diagnostic checks for a local host and port."""
     normalized_host = validate_local_target(host, port)
 
     host_check = _check_host_resolution(normalized_host, port, resolver)
     conn_check, attempts = _check_connectivity(normalized_host, port, timeout, tcp_checker)
     proc_check, bindings, perm_denied = _check_listening_process(port, port_lister)
-    docker_skip = CheckResult(
-        check_id="docker_diagnostics",
-        title="Docker diagnostics",
-        status=CheckStatus.SKIP,
-        message="Docker inspection is not enabled in this command.",
-    )
+    docker_check, docker_result = _check_docker(port, docker_inspector)
 
     likely_cause, recommendation = evaluate_diagnosis(
         port=port,
         bindings=bindings,
         attempts=attempts,
         socket_permission_denied=perm_denied,
+        docker_result=docker_result,
     )
 
     return DiagnosticReport(
         target=f"{normalized_host}:{port}",
         host=normalized_host,
         port=port,
-        checks=[host_check, conn_check, proc_check, docker_skip],
+        checks=[host_check, conn_check, proc_check, docker_check],
         likely_cause=likely_cause,
         recommendation=recommendation,
         bindings=bindings,

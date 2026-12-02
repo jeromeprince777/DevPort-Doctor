@@ -1,6 +1,12 @@
 """Deterministic, evidence-based diagnostic rules."""
 
-from devport.models import ConnectionAttempt, ConnectivityStatus, PortBinding
+from devport.models import (
+    ConnectionAttempt,
+    ConnectivityStatus,
+    DockerDaemonStatus,
+    DockerInspectionResult,
+    PortBinding,
+)
 
 
 def _format_bindings_summary(bindings: list[PortBinding]) -> str:
@@ -21,6 +27,7 @@ def evaluate_diagnosis(
     bindings: list[PortBinding],
     attempts: list[ConnectionAttempt],
     socket_permission_denied: bool = False,
+    docker_result: DockerInspectionResult | None = None,
 ) -> tuple[str, str]:
     """Derive (likely_cause, recommendation) strictly from collected evidence."""
     open_attempts = [a for a in attempts if a.status == ConnectivityStatus.OPEN]
@@ -67,6 +74,21 @@ def evaluate_diagnosis(
             "Re-run with elevated privileges to inspect system-owned sockets, "
             "or verify the service is running.",
         )
+
+    if docker_result and docker_result.status == DockerDaemonStatus.AVAILABLE:
+        unpublished = [
+            c.name
+            for c in docker_result.containers
+            if any(p.container_port == port and not p.published for p in c.ports)
+        ]
+        if unpublished:
+            names = ", ".join(unpublished)
+            return (
+                f"Docker container(s) ({names}) expose port {port} internally, "
+                "but it is not published to the host.",
+                f"Publish the port using `-p {port}:{port}` or add a `ports:` mapping "
+                "in docker-compose.yml.",
+            )
 
     if has_timeout:
         return (
