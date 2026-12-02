@@ -7,6 +7,7 @@ from rich.console import Console
 
 from devport.models import CheckResult, CheckStatus, DiagnosticReport
 from devport.reporters.json_report import render_json_report
+from devport.reporters.markdown import render_markdown_report, sanitize_text
 from devport.reporters.terminal import render_terminal_report
 
 
@@ -62,3 +63,26 @@ def test_render_json_report_validates_roundtrip() -> None:
     assert parsed["target"] == "localhost:3000"
     assert parsed["port"] == 3000
     assert len(parsed["checks"]) == 3
+
+
+def test_sanitize_text_redacts_paths_and_secrets() -> None:
+    """sanitize_text redacts user home directories and credentials."""
+    raw = r"Running C:\Users\jerome\app.py and /home/jerome/svc with Bearer secret123 token=abc"
+    cleaned = sanitize_text(raw)
+    assert "jerome" not in cleaned
+    assert "secret123" not in cleaned
+    assert "abc" not in cleaned
+    assert r"C:\Users\<redacted>" in cleaned
+    assert "/home/<redacted>" in cleaned
+
+
+def test_render_markdown_report_outputs_sanitized_markdown() -> None:
+    """Markdown reporter renders table and redacts sensitive path info."""
+    report = _sample_report()
+    report.checks[0].evidence = [r"C:\Users\jerome\project"]
+    md = render_markdown_report(report)
+
+    assert "# DevPort Doctor Report" in md
+    assert "| Host resolution | **PASS** |" in md
+    assert "jerome" not in md
+    assert r"C:\Users\<redacted>\project" in md

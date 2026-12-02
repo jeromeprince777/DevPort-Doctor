@@ -6,6 +6,8 @@ from devport.models import (
     DockerDaemonStatus,
     DockerInspectionResult,
     PortBinding,
+    WslInspectionResult,
+    WslStatus,
 )
 
 
@@ -28,6 +30,7 @@ def evaluate_diagnosis(
     attempts: list[ConnectionAttempt],
     socket_permission_denied: bool = False,
     docker_result: DockerInspectionResult | None = None,
+    wsl_result: WslInspectionResult | None = None,
 ) -> tuple[str, str]:
     """Derive (likely_cause, recommendation) strictly from collected evidence."""
     open_attempts = [a for a in attempts if a.status == ConnectivityStatus.OPEN]
@@ -88,6 +91,17 @@ def evaluate_diagnosis(
                 "but it is not published to the host.",
                 f"Publish the port using `-p {port}:{port}` or add a `ports:` mapping "
                 "in docker-compose.yml.",
+            )
+
+    if wsl_result and wsl_result.status == WslStatus.AVAILABLE:
+        wsl_distros = [d.name for d in wsl_result.distros if port in d.listening_ports]
+        if wsl_distros:
+            names = ", ".join(wsl_distros)
+            return (
+                f"Service is listening on port {port} inside WSL ({names}), "
+                "but Windows localhost connections failed.",
+                "Bind the server inside WSL to 0.0.0.0 (not 127.0.0.1) and verify "
+                "localhostForwarding=true in %UserProfile%\\.wslconfig.",
             )
 
     if has_timeout:

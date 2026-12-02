@@ -16,11 +16,18 @@ from devport.models import (
     DockerPortMapping,
     IPVersion,
     PortBinding,
+    WslDistroInfo,
+    WslInspectionResult,
+    WslStatus,
 )
 
 
 def _no_docker() -> DockerInspectionResult:
     return DockerInspectionResult(status=DockerDaemonStatus.NOT_INSTALLED)
+
+
+def _no_wsl() -> WslInspectionResult:
+    return WslInspectionResult(status=WslStatus.UNSUPPORTED_PLATFORM)
 
 
 def _fake_resolver(*_args: object, **_kwargs: object) -> list[tuple[object, ...]]:
@@ -60,6 +67,7 @@ def test_diagnose_port_healthy_listener() -> None:
         tcp_checker=fake_tcp,
         resolver=_fake_resolver,
         docker_inspector=_no_docker,
+        wsl_inspector=_no_wsl,
     )
 
     statuses = {c.check_id: c.status for c in report.checks}
@@ -103,6 +111,7 @@ def test_diagnose_port_ipv4_ipv6_mismatch() -> None:
         tcp_checker=fake_tcp,
         resolver=_fake_resolver,
         docker_inspector=_no_docker,
+        wsl_inspector=_no_wsl,
     )
 
     conn_check = next(c for c in report.checks if c.check_id == "tcp_connectivity")
@@ -207,3 +216,38 @@ def test_diagnose_port_detects_unpublished_docker_port() -> None:
     assert docker_check.status == CheckStatus.WARN
     assert "api-server" in report.likely_cause
     assert "-p 3000:3000" in report.recommendation
+
+
+def test_diagnose_port_detects_wsl_listener() -> None:
+    """Port listening inside WSL while Windows localhost fails yields WARN and WSL guidance."""
+
+    def fake_tcp(
+        host: str, port: int, timeout: float, family: socket.AddressFamily
+    ) -> ConnectionAttempt:
+        ip_ver = IPVersion.IPV6 if family == socket.AF_INET6 else IPVersion.IPV4
+        return ConnectionAttempt(
+            host=host,
+            port=port,
+            ip_version=ip_ver,
+            status=ConnectivityStatus.REFUSED,
+            error="refused",
+        )
+
+    wsl_res = WslInspectionResult(
+        status=WslStatus.AVAILABLE,
+        distros=[WslDistroInfo(name="Ubuntu", state="Running", version=2, listening_ports=[5173])],
+    )
+
+    report = diagnose_port(
+        port=5173,
+        port_lister=lambda _p: [],
+        tcp_checker=fake_tcp,
+        resolver=_fake_resolver,
+        docker_inspector=_no_docker,
+        wsl_inspector=lambda: wsl_res,
+    )
+
+    wsl_check = next(c for c in report.checks if c.check_id == "wsl_diagnostics")
+    assert wsl_check.status == CheckStatus.WARN
+    assert "Ubuntu" in report.likely_cause
+    assert "0.0.0.0" in report.recommendation

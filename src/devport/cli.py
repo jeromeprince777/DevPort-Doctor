@@ -12,8 +12,16 @@ from devport.core.engine import diagnose_port
 from devport.inspectors.connectivity import check_localhost_port
 from devport.inspectors.docker import inspect_docker
 from devport.inspectors.ports import list_listening_ports
-from devport.models import ConnectivityStatus, DockerDaemonStatus, PortBinding, ReportFormat
+from devport.inspectors.wsl import inspect_wsl
+from devport.models import (
+    ConnectivityStatus,
+    DockerDaemonStatus,
+    PortBinding,
+    ReportFormat,
+    WslStatus,
+)
 from devport.reporters.json_report import render_json_report
+from devport.reporters.markdown import render_markdown_report
 from devport.reporters.terminal import render_terminal_report
 
 app = typer.Typer(
@@ -164,7 +172,7 @@ def doctor(
     ] = "localhost",
     output_format: Annotated[
         ReportFormat,
-        typer.Option("--format", "-f", help="Output format: terminal or json."),
+        typer.Option("--format", "-f", help="Output format: terminal, json, or markdown."),
     ] = ReportFormat.TERMINAL,
     timeout: Annotated[
         float,
@@ -180,6 +188,8 @@ def doctor(
 
     if output_format == ReportFormat.JSON:
         typer.echo(render_json_report(report))
+    elif output_format == ReportFormat.MARKDOWN:
+        typer.echo(render_markdown_report(report))
     else:
         render_terminal_report(report, console=console)
 
@@ -225,6 +235,43 @@ def docker(
             container.image,
             container.state,
             ", ".join(port_parts) if port_parts else "-",
+        )
+
+    console.print(table)
+
+
+@app.command()
+def wsl(
+    timeout: Annotated[
+        float,
+        typer.Option("--timeout", "-t", min=0.5, max=30.0, help="WSL CLI timeout in seconds."),
+    ] = 5.0,
+) -> None:
+    """Inspect WSL distributions and their listening TCP ports."""
+    result = inspect_wsl(timeout=timeout)
+    if result.status != WslStatus.AVAILABLE:
+        console.print(f"[yellow]WSL status: {result.status.value}[/yellow]")
+        if result.error:
+            console.print(f"[dim]{result.error}[/dim]")
+        return
+
+    table = Table(title="WSL Distributions")
+    table.add_column("Distro", style="cyan")
+    table.add_column("Default", style="magenta")
+    table.add_column("State", style="green")
+    table.add_column("Version", style="white")
+    table.add_column("Listening TCP Ports", style="white")
+
+    for distro in result.distros:
+        ports_text = (
+            ", ".join(str(p) for p in distro.listening_ports) if distro.listening_ports else "-"
+        )
+        table.add_row(
+            distro.name,
+            "yes" if distro.is_default else "no",
+            distro.state,
+            f"WSL{distro.version}",
+            ports_text,
         )
 
     console.print(table)
