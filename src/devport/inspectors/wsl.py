@@ -3,9 +3,10 @@
 import re
 import shutil
 import subprocess
-import sys
 
+from devport.config import DEFAULT_SUBPROCESS_TIMEOUT
 from devport.models import WslDistroInfo, WslInspectionResult, WslStatus
+from devport.platforms import get_platform_adapter
 
 _DISTRO_LINE_RE = re.compile(
     r"^(?P<default>\*)?\s*(?P<name>.+?)\s{2,}(?P<state>\S+)\s+(?P<version>\d+)\s*$"
@@ -82,12 +83,12 @@ def _inspect_distro_ports(distro_name: str, timeout: float) -> list[int]:
 
 
 def inspect_wsl(
-    timeout: float = 5.0,
+    timeout: float = DEFAULT_SUBPROCESS_TIMEOUT,
     platform_name: str | None = None,
 ) -> WslInspectionResult:
     """Inspect WSL availability, installed distros, and running distro ports."""
-    current_platform = platform_name if platform_name is not None else sys.platform
-    if current_platform != "win32":
+    adapter = get_platform_adapter(platform_name)
+    if not adapter.supports_wsl:
         return WslInspectionResult(
             status=WslStatus.UNSUPPORTED_PLATFORM,
             error="WSL inspection is only supported on Windows.",

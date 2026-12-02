@@ -2,6 +2,8 @@
 
 Local-first CLI and MCP toolkit for diagnosing port conflicts, localhost connectivity failures, Docker port mappings, and WSL networking issues.
 
+![DevPort Doctor Terminal Demo](docs/demo.svg)
+
 ## Why DevPort Doctor?
 
 Most port utilities only kill processes (`killport`, `kill-port`) or print raw socket tables (`netstat`, `lsof`). **DevPort Doctor** performs **read-only, evidence-based diagnostics** across your local stack:
@@ -116,7 +118,7 @@ flowchart TD
     I --> K[JSON / Markdown Reports]
 ```
 
-See [docs/architecture.md](docs/architecture.md) for module details.
+See [docs/architecture.md](docs/architecture.md), [docs/requirements.md](docs/requirements.md), and [ADR 0001](docs/decisions/0001-evidence-based-diagnostics.md) for design details.
 
 ## Supported Platforms & Known Limitations
 

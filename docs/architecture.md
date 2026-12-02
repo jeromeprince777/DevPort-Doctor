@@ -10,6 +10,8 @@ CLI (cli.py) / MCP (mcp_server.py)
         ▼
 Diagnostic Engine (core/engine.py) ──► Rules (core/rules.py)
         │
+        ├──► Config & Defaults (config.py)
+        ├──► Platform Adapters (platforms/windows.py, platforms/linux.py)
         ├──► Port Inspector (inspectors/ports.py)
         ├──► Connectivity Tester (inspectors/connectivity.py)
         ├──► Docker Inspector (inspectors/docker.py)
