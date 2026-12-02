@@ -6,6 +6,7 @@ from collections.abc import Callable, Sequence
 
 import psutil
 
+from devport.config import DEFAULT_CONNECT_TIMEOUT, LOCAL_HOSTS
 from devport.core.rules import evaluate_diagnosis
 from devport.inspectors.connectivity import check_tcp_connection
 from devport.inspectors.docker import inspect_docker
@@ -23,8 +24,7 @@ from devport.models import (
     WslInspectionResult,
     WslStatus,
 )
-
-LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "0.0.0.0"})
+from devport.platforms import get_platform_adapter
 
 PortLister = Callable[[int | None], list[PortBinding]]
 TcpChecker = Callable[[str, int, float, socket.AddressFamily], ConnectionAttempt]
@@ -143,7 +143,7 @@ def _check_listening_process(
                 title="Listening process",
                 status=CheckStatus.UNKNOWN,
                 message="Permission denied while inspecting system sockets.",
-                recommendation="Re-run with elevated privileges to inspect protected sockets.",
+                recommendation=get_platform_adapter().elevation_hint,
                 duration_ms=duration_ms,
             ),
             [],
@@ -332,7 +332,7 @@ def _check_wsl(
 def diagnose_port(
     port: int,
     host: str = "localhost",
-    timeout: float = 2.5,
+    timeout: float = DEFAULT_CONNECT_TIMEOUT,
     port_lister: PortLister = list_listening_ports,
     tcp_checker: TcpChecker = check_tcp_connection,
     resolver: Callable[..., Sequence[tuple[object, ...]]] = socket.getaddrinfo,
