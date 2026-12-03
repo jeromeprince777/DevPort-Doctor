@@ -24,6 +24,9 @@ dev = [
     "pytest>=8.0.0",
     "ruff>=0.6.0",
     "pyright>=1.1.380",
+    "bandit>=1.9.4",
+    "pip-audit>=2.10.1",
+    "pytest-cov>=7.1.0",
 ]
 
 [build-system]
