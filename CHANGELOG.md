@@ -5,6 +5,16 @@ All notable changes to **DevPort Doctor** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.1] - 2026-12-03
+
+### Added
+- Security and coverage dev tooling (`bandit`, `pip-audit`, `pytest-cov`) and expanded CLI/rule tests (91% coverage).
+- PyPI package metadata (`keywords`, `classifiers`, `[project.urls]`) and automated `uv publish` step in `release.yml`.
+
+### Fixed
+- Resolved full executable paths via `shutil.which` in Docker and WSL inspectors before invoking `subprocess.run`.
+- Removed tracked `.coverage` artifact and ignored coverage files in `.gitignore`.
+
 ## [0.1.0] - 2026-12-02
 
 ### Added
