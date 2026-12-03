@@ -251,3 +251,57 @@ def test_diagnose_port_detects_wsl_listener() -> None:
     assert wsl_check.status == CheckStatus.WARN
     assert "Ubuntu" in report.likely_cause
     assert "0.0.0.0" in report.recommendation
+
+
+def test_diagnose_port_listener_with_timeout_and_refused() -> None:
+    """Listener present with all connections timing out or refused gives specific rules."""
+    bindings = [
+        PortBinding(
+            port=8080, host="10.0.0.5", ip_version=IPVersion.IPV4, pid=77, access_denied=True
+        )
+    ]
+
+    def fake_timeout(
+        host: str, port: int, timeout: float, family: socket.AddressFamily
+    ) -> ConnectionAttempt:
+        ip_ver = IPVersion.IPV6 if family == socket.AF_INET6 else IPVersion.IPV4
+        return ConnectionAttempt(
+            host=host,
+            port=port,
+            ip_version=ip_ver,
+            status=ConnectivityStatus.TIMEOUT,
+            error="timeout",
+        )
+
+    report_timeout = diagnose_port(
+        port=8080,
+        port_lister=lambda _p: bindings,
+        tcp_checker=fake_timeout,
+        resolver=_fake_resolver,
+        docker_inspector=_no_docker,
+        wsl_inspector=_no_wsl,
+    )
+    assert "protected process (PID 77)" in report_timeout.likely_cause
+    assert "timed out" in report_timeout.likely_cause
+
+    def fake_refused(
+        host: str, port: int, timeout: float, family: socket.AddressFamily
+    ) -> ConnectionAttempt:
+        ip_ver = IPVersion.IPV6 if family == socket.AF_INET6 else IPVersion.IPV4
+        return ConnectionAttempt(
+            host=host,
+            port=port,
+            ip_version=ip_ver,
+            status=ConnectivityStatus.REFUSED,
+            error="refused",
+        )
+
+    report_refused = diagnose_port(
+        port=8080,
+        port_lister=lambda _p: bindings,
+        tcp_checker=fake_refused,
+        resolver=_fake_resolver,
+        docker_inspector=_no_docker,
+        wsl_inspector=_no_wsl,
+    )
+    assert "refused" in report_refused.likely_cause

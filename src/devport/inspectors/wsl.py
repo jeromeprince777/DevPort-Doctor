@@ -63,11 +63,11 @@ def parse_ss_listening_ports(output: str) -> list[int]:
     return sorted(ports)
 
 
-def _inspect_distro_ports(distro_name: str, timeout: float) -> list[int]:
+def _inspect_distro_ports(wsl_bin: str, distro_name: str, timeout: float) -> list[int]:
     """Query listening TCP ports inside a running WSL distro (best-effort)."""
     try:
         proc = subprocess.run(
-            ["wsl.exe", "-d", distro_name, "--", "ss", "-tln"],
+            [wsl_bin, "-d", distro_name, "--", "ss", "-tln"],
             capture_output=True,
             timeout=timeout,
             check=False,
@@ -94,7 +94,8 @@ def inspect_wsl(
             error="WSL inspection is only supported on Windows.",
         )
 
-    if shutil.which("wsl.exe") is None and shutil.which("wsl") is None:
+    wsl_bin = shutil.which("wsl.exe") or shutil.which("wsl")
+    if wsl_bin is None:
         return WslInspectionResult(
             status=WslStatus.NOT_INSTALLED,
             error="WSL executable (wsl.exe) was not found on PATH.",
@@ -102,7 +103,7 @@ def inspect_wsl(
 
     try:
         proc = subprocess.run(
-            ["wsl.exe", "-l", "-v"],
+            [wsl_bin, "-l", "-v"],
             capture_output=True,
             timeout=timeout,
             check=False,
@@ -143,7 +144,7 @@ def inspect_wsl(
 
     for distro in distros:
         if distro.state.lower() == "running":
-            distro.listening_ports = _inspect_distro_ports(distro.name, timeout=timeout)
+            distro.listening_ports = _inspect_distro_ports(wsl_bin, distro.name, timeout=timeout)
 
     return WslInspectionResult(
         status=WslStatus.AVAILABLE,

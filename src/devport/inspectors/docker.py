@@ -63,7 +63,8 @@ def parse_docker_ports(ports_str: str) -> list[DockerPortMapping]:
 
 def inspect_docker(timeout: float = 5.0) -> DockerInspectionResult:
     """Inspect running Docker containers and their port mappings (read-only)."""
-    if shutil.which("docker") is None:
+    docker_bin = shutil.which("docker")
+    if docker_bin is None:
         return DockerInspectionResult(
             status=DockerDaemonStatus.NOT_INSTALLED,
             error="Docker CLI was not found on PATH.",
@@ -71,7 +72,7 @@ def inspect_docker(timeout: float = 5.0) -> DockerInspectionResult:
 
     try:
         proc = subprocess.run(
-            ["docker", "ps", "--format", "{{json .}}"],
+            [docker_bin, "ps", "--format", "{{json .}}"],
             capture_output=True,
             text=True,
             timeout=timeout,
