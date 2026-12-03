@@ -1,0 +1,143 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 280" width="900" height="280" role="img" aria-label="DevPort Doctor Animated Banner">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0b101b"/>
+      <stop offset="100%" stop-color="#111827"/>
+    </linearGradient>
+    <linearGradient id="beamGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#38bdf8" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <style><![CDATA[
+    .mono { font-family: 'Cascadia Code', 'Fira Code', 'Consolas', 'Courier New', monospace; }
+    .sans { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; }
+
+    @keyframes borderShift {
+      0%, 100% { stroke: #38bdf8; }
+      50% { stroke: #3fb950; }
+    }
+    .card-border { animation: borderShift 6s ease-in-out infinite; }
+
+    @keyframes dashFlow {
+      to { stroke-dashoffset: -36; }
+    }
+    .flow-line {
+      stroke-dasharray: 6 6;
+      animation: dashFlow 1.4s linear infinite;
+    }
+
+    @keyframes nodePulse1 {
+      0%, 22% { stroke: #38bdf8; fill: #162238; }
+      28%, 100% { stroke: #30363d; fill: #0d1117; }
+    }
+    @keyframes nodePulse2 {
+      0%, 23% { stroke: #30363d; fill: #0d1117; }
+      28%, 47% { stroke: #3fb950; fill: #162238; }
+      53%, 100% { stroke: #30363d; fill: #0d1117; }
+    }
+    @keyframes nodePulse3 {
+      0%, 48% { stroke: #30363d; fill: #0d1117; }
+      53%, 72% { stroke: #38bdf8; fill: #162238; }
+      78%, 100% { stroke: #30363d; fill: #0d1117; }
+    }
+    @keyframes nodePulse4 {
+      0%, 73% { stroke: #30363d; fill: #0d1117; }
+      78%, 97% { stroke: #3fb950; fill: #162238; }
+      100% { stroke: #30363d; fill: #0d1117; }
+    }
+    .n1 { animation: nodePulse1 8s ease-in-out infinite; }
+    .n2 { animation: nodePulse2 8s ease-in-out infinite; }
+    .n3 { animation: nodePulse3 8s ease-in-out infinite; }
+    .n4 { animation: nodePulse4 8s ease-in-out infinite; }
+
+    @keyframes scanSweep {
+      0% { transform: translateX(-180px); }
+      100% { transform: translateX(960px); }
+    }
+    .scanner { animation: scanSweep 5.5s linear infinite; }
+
+    @keyframes termCycle1 {
+      0%, 28% { opacity: 1; transform: translateY(0); }
+      33%, 95% { opacity: 0; transform: translateY(-8px); }
+      100% { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes termCycle2 {
+      0%, 30% { opacity: 0; transform: translateY(8px); }
+      35%, 62% { opacity: 1; transform: translateY(0); }
+      67%, 100% { opacity: 0; transform: translateY(-8px); }
+    }
+    @keyframes termCycle3 {
+      0%, 64% { opacity: 0; transform: translateY(8px); }
+      69%, 94% { opacity: 1; transform: translateY(0); }
+      99%, 100% { opacity: 0; transform: translateY(-8px); }
+    }
+    .tl1 { animation: termCycle1 9s ease-in-out infinite; }
+    .tl2 { animation: termCycle2 9s ease-in-out infinite; }
+    .tl3 { animation: termCycle3 9s ease-in-out infinite; }
+
+    @keyframes blink {
+      0%, 49% { opacity: 1; }
+      50%, 100% { opacity: 0; }
+    }
+    .cursor { animation: blink 1s step-end infinite; }
+  ]]></style>
+
+  <!-- Outer Frame -->
+  <rect x="2" y="2" width="896" height="276" rx="14" fill="url(#bgGrad)" stroke="#38bdf8" stroke-width="2" class="card-border"/>
+
+  <!-- Subtle Grid Dots -->
+  <g fill="#1e293b" opacity="0.6">
+    <circle cx="40" cy="36" r="1.5"/><circle cx="80" cy="36" r="1.5"/><circle cx="120" cy="36" r="1.5"/>
+    <circle cx="780" cy="36" r="1.5"/><circle cx="820" cy="36" r="1.5"/><circle cx="860" cy="36" r="1.5"/>
+  </g>
+
+  <!-- Sweep Beam -->
+  <rect x="0" y="2" width="160" height="276" fill="url(#beamGrad)" class="scanner"/>
+
+  <!-- Top Pill Tags -->
+  <rect x="28" y="22" width="210" height="24" rx="12" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+  <circle cx="44" cy="34" r="4" fill="#38bdf8">
+    <animate attributeName="opacity" values="1;0.3;1" dur="2s" repeatCount="indefinite"/>
+  </circle>
+  <text x="56" y="38" fill="#e6edf3" font-size="11" font-weight="600" class="mono">CLI + MCP SERVER</text>
+
+  <rect x="682" y="22" width="190" height="24" rx="12" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+  <text x="777" y="38" text-anchor="middle" fill="#3fb950" font-size="11" font-weight="600" class="mono">READ-ONLY SAFE</text>
+
+  <!-- Main Title & Subtitle -->
+  <text x="450" y="90" text-anchor="middle" fill="#f8fafc" font-size="32" font-weight="800" class="sans">DevPort Doctor</text>
+  <text x="450" y="116" text-anchor="middle" fill="#94a3b8" font-size="14" class="sans">Local-first CLI &amp; MCP toolkit for ports, localhost, Docker &amp; WSL diagnostics</text>
+
+  <!-- Animated 4-Node Pipeline -->
+  <line x1="168" y1="166" x2="262" y2="166" stroke="#38bdf8" stroke-width="2" class="flow-line"/>
+  <line x1="382" y1="166" x2="476" y2="166" stroke="#3fb950" stroke-width="2" class="flow-line"/>
+  <line x1="596" y1="166" x2="690" y2="166" stroke="#38bdf8" stroke-width="2" class="flow-line"/>
+
+  <g class="mono" font-size="11" font-weight="700" text-anchor="middle">
+    <rect x="48" y="146" width="120" height="40" rx="8" stroke-width="1.8" class="n1"/>
+    <text x="108" y="170" fill="#e2e8f0">CLI / MCP</text>
+
+    <rect x="262" y="146" width="120" height="40" rx="8" stroke-width="1.8" class="n2"/>
+    <text x="322" y="170" fill="#e2e8f0">Port &amp; Socket</text>
+
+    <rect x="476" y="146" width="120" height="40" rx="8" stroke-width="1.8" class="n3"/>
+    <text x="536" y="170" fill="#e2e8f0">Docker / WSL</text>
+
+    <rect x="690" y="146" width="160" height="40" rx="8" stroke-width="1.8" class="n4"/>
+    <text x="770" y="170" fill="#e2e8f0">Evidence Report</text>
+  </g>
+
+  <!-- Bottom Live Terminal Bar -->
+  <rect x="48" y="210" width="802" height="42" rx="8" fill="#090d16" stroke="#21262d" stroke-width="1.5"/>
+  <circle cx="68" cy="231" r="4" fill="#f87171"/>
+  <circle cx="82" cy="231" r="4" fill="#fbbf24"/>
+  <circle cx="96" cy="231" r="4" fill="#34d399"/>
+  <g class="mono" font-size="12">
+    <text x="116" y="235" fill="#3fb950" class="tl1">$ devport doctor 3000 --host localhost   # [WARN] IPv4/IPv6 mismatch</text>
+    <text x="116" y="235" fill="#38bdf8" class="tl2">$ devport list --port 8080               # PID 23916 node.exe</text>
+    <text x="116" y="235" fill="#e2e8f0" class="tl3">$ devport mcp                            # stdio MCP server ready</text>
+  </g>
+  <rect x="826" y="224" width="7" height="14" fill="#3fb950" class="cursor"/>
+</svg>

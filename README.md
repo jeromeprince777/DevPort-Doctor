@@ -1,3 +1,7 @@
+<div align="center">
+  <img src="./assets/banner.svg" alt="DevPort Doctor Animated Banner" width="100%" />
+</div>
+
 # DevPort Doctor
 
 Local-first CLI and MCP toolkit for diagnosing port conflicts, localhost connectivity failures, Docker port mappings, and WSL networking issues.
