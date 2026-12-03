@@ -1,15 +1,18 @@
 """CLI entrypoint for DevPort Doctor."""
 
+from pathlib import Path
 from typing import Annotated
 
 import psutil
 import typer
+import yaml
 from rich.console import Console
 from rich.table import Table
 
 from devport import __version__
 from devport.core.engine import diagnose_port
 from devport.core.watch import watch_port
+from devport.inspectors.compose import analyze_compose_file
 from devport.inspectors.connectivity import check_localhost_port
 from devport.inspectors.docker import inspect_docker
 from devport.inspectors.ports import list_listening_ports
@@ -350,6 +353,58 @@ def watch(
         raise typer.Exit(code=2) from None
     except KeyboardInterrupt:
         console.print("\n[dim]Stopped watching.[/dim]")
+
+
+@app.command()
+def compose(
+    file: Annotated[
+        Path | None,
+        typer.Argument(
+            help="Path to docker-compose.yml / compose.yaml (auto-detected if omitted)."
+        ),
+    ] = None,
+) -> None:
+    """Analyze a Docker Compose file for duplicate or host-occupied port mappings."""
+    try:
+        result = analyze_compose_file(file_path=file)
+    except (FileNotFoundError, ValueError, yaml.YAMLError) as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=2) from None
+
+    console.print(
+        f"[bold cyan]Compose file:[/bold cyan] {result.file_path} "
+        f"({result.services_scanned} service(s) scanned)"
+    )
+
+    if not result.ports:
+        console.print("[yellow]No port mappings defined in Compose services.[/yellow]")
+        return
+
+    table = Table(title="Docker Compose Port Mappings")
+    table.add_column("Service", style="cyan")
+    table.add_column("Host IP", style="white")
+    table.add_column("Host Port", style="green")
+    table.add_column("Container Port", style="magenta")
+    table.add_column("Protocol", style="white")
+
+    for spec in result.ports:
+        table.add_row(
+            spec.service,
+            spec.host_ip or ("0.0.0.0" if spec.host_port else "-"),
+            str(spec.host_port) if spec.host_port is not None else "(unpublished)",
+            str(spec.container_port),
+            spec.protocol,
+        )
+
+    console.print(table)
+
+    if result.conflicts:
+        console.print(f"\n[bold red]Detected {len(result.conflicts)} port conflict(s):[/bold red]")
+        for conflict in result.conflicts:
+            console.print(f"  [red]- [{conflict.kind}][/red] {conflict.message}")
+        raise typer.Exit(code=1)
+
+    console.print("[green]No Docker Compose port conflicts detected.[/green]")
 
 
 if __name__ == "__main__":

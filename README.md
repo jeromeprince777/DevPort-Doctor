@@ -55,6 +55,10 @@ devport doctor 3000 --format markdown
 devport docker
 devport wsl
 
+# Check a Docker Compose file for port conflicts
+devport compose
+devport compose path/to/docker-compose.yml
+
 # Continuously monitor a port for state or PID changes
 devport watch 3000
 devport watch 3000 --interval 1.0 --count 5

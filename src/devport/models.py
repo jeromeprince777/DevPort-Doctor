@@ -175,3 +175,33 @@ class WatchSample(BaseModel):
     ipv6_status: ConnectivityStatus | None = None
     latency_ms: float | None = None
     transition: str | None = None
+
+
+class ComposePortSpec(BaseModel):
+    """Parsed port entry from a Docker Compose service definition."""
+
+    service: str
+    raw: str
+    host_ip: str | None = None
+    host_port: int | None = Field(default=None, ge=1, le=65535)
+    container_port: int = Field(ge=1, le=65535)
+    protocol: str = "tcp"
+
+
+class ComposeConflict(BaseModel):
+    """Detected port conflict in a Docker Compose file or on the host."""
+
+    port: int = Field(ge=1, le=65535)
+    kind: str
+    services: list[str] = Field(default_factory=list)
+    owner: str | None = None
+    message: str
+
+
+class ComposeAnalysisResult(BaseModel):
+    """Result of analyzing a Docker Compose file for port conflicts."""
+
+    file_path: str
+    services_scanned: int
+    ports: list[ComposePortSpec] = Field(default_factory=list)
+    conflicts: list[ComposeConflict] = Field(default_factory=list)
