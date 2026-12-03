@@ -55,6 +55,10 @@ devport doctor 3000 --format markdown
 devport docker
 devport wsl
 
+# Continuously monitor a port for state or PID changes
+devport watch 3000
+devport watch 3000 --interval 1.0 --count 5
+
 # Start the read-only MCP server (stdio)
 devport mcp
 ```

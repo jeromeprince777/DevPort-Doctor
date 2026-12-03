@@ -152,3 +152,26 @@ class WslInspectionResult(BaseModel):
     status: WslStatus
     distros: list[WslDistroInfo] = Field(default_factory=list)
     error: str | None = None
+
+
+class WatchState(StrEnum):
+    """High-level port state during continuous monitoring."""
+
+    UP = "UP"
+    MISMATCH = "MISMATCH"
+    DOWN = "DOWN"
+
+
+class WatchSample(BaseModel):
+    """Single point-in-time snapshot of a monitored port."""
+
+    timestamp: str
+    host: str
+    port: int = Field(ge=1, le=65535)
+    state: WatchState
+    pids: list[int] = Field(default_factory=list)
+    processes: list[str] = Field(default_factory=list)
+    ipv4_status: ConnectivityStatus | None = None
+    ipv6_status: ConnectivityStatus | None = None
+    latency_ms: float | None = None
+    transition: str | None = None
