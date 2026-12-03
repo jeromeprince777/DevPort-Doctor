@@ -9,6 +9,7 @@ from rich.table import Table
 
 from devport import __version__
 from devport.core.engine import diagnose_port
+from devport.core.watch import watch_port
 from devport.inspectors.connectivity import check_localhost_port
 from devport.inspectors.docker import inspect_docker
 from devport.inspectors.ports import list_listening_ports
@@ -19,6 +20,8 @@ from devport.models import (
     DockerDaemonStatus,
     PortBinding,
     ReportFormat,
+    WatchSample,
+    WatchState,
     WslStatus,
 )
 from devport.reporters.json_report import render_json_report
@@ -282,6 +285,71 @@ def wsl(
 def mcp() -> None:
     """Start the read-only DevPort Doctor MCP server (stdio)."""
     run_mcp_server()
+
+
+def _print_watch_sample(sample: WatchSample) -> None:
+    """Render one watch sample line with state badge and transitions."""
+    style_map = {
+        WatchState.UP: "bold green",
+        WatchState.MISMATCH: "bold yellow",
+        WatchState.DOWN: "bold red",
+    }
+    style = style_map.get(sample.state, "white")
+    proc_info = ", ".join(sample.processes) if sample.processes else "none"
+    pid_info = ", ".join(str(p) for p in sample.pids) if sample.pids else "-"
+    latency_info = f" ({sample.latency_ms} ms)" if sample.latency_ms is not None else ""
+    transition_info = f" [bold cyan][{sample.transition}][/bold cyan]" if sample.transition else ""
+    console.print(
+        f"[dim]{sample.timestamp}[/dim] [{style}][{sample.state.value}][/{style}] "
+        f"{sample.host}:{sample.port}{latency_info} | "
+        f"PID={pid_info} process={proc_info}{transition_info}"
+    )
+
+
+@app.command()
+def watch(
+    port: Annotated[
+        int,
+        typer.Argument(min=1, max=65535, help="TCP port number to monitor (1-65535)."),
+    ],
+    host: Annotated[
+        str,
+        typer.Option("--host", "-H", help="Local target host (localhost, 127.0.0.1, ::1)."),
+    ] = "localhost",
+    interval: Annotated[
+        float,
+        typer.Option("--interval", "-i", min=0.2, max=60.0, help="Polling interval in seconds."),
+    ] = 2.0,
+    count: Annotated[
+        int | None,
+        typer.Option(
+            "--count", "-n", min=1, help="Stop after N samples (default: run until Ctrl+C)."
+        ),
+    ] = None,
+    timeout: Annotated[
+        float,
+        typer.Option("--timeout", "-t", min=0.1, max=30.0, help="Socket timeout in seconds."),
+    ] = 1.5,
+) -> None:
+    """Continuously monitor a local TCP port for state and process changes."""
+    console.print(
+        f"[bold cyan]Watching[/bold cyan] {host}:{port} every {interval:.1f}s "
+        "(press Ctrl+C to stop)..."
+    )
+    try:
+        watch_port(
+            port=port,
+            host=host,
+            interval=interval,
+            count=count,
+            timeout=timeout,
+            on_sample=_print_watch_sample,
+        )
+    except ValueError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=2) from None
+    except KeyboardInterrupt:
+        console.print("\n[dim]Stopped watching.[/dim]")
 
 
 if __name__ == "__main__":

@@ -75,7 +75,7 @@ def _check_host_resolution(
         )
 
 
-def _targets_for_host(host: str) -> list[tuple[str, socket.AddressFamily]]:
+def targets_for_host(host: str) -> list[tuple[str, socket.AddressFamily]]:
     """Select IPv4/IPv6 socket targets for a validated local host."""
     if host == "localhost":
         return [("127.0.0.1", socket.AF_INET), ("::1", socket.AF_INET6)]
@@ -94,7 +94,7 @@ def _check_connectivity(
     start = time.perf_counter()
     attempts = [
         tcp_checker(target_host, port, timeout, family)
-        for target_host, family in _targets_for_host(host)
+        for target_host, family in targets_for_host(host)
     ]
     duration_ms = round((time.perf_counter() - start) * 1000, 2)
 
