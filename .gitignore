@@ -17,6 +17,8 @@ Thumbs.db
 .venv/
 .pytest_cache/
 .ruff_cache/
+.coverage
+htmlcov/
 node_modules/
 __pycache__/
 *.pyc

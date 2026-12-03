@@ -2,7 +2,7 @@
 
 Local-first CLI and MCP toolkit for diagnosing port conflicts, localhost connectivity failures, Docker port mappings, and WSL networking issues.
 
-![DevPort Doctor Terminal Demo](docs/demo.svg)
+![DevPort Doctor Terminal Demo](https://raw.githubusercontent.com/jeromeprince777/DevPort-Doctor/main/docs/demo.svg)
 
 ## Why DevPort Doctor?
 
