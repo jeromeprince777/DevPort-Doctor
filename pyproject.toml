@@ -1,6 +1,6 @@
 [project]
 name = "devport-doctor"
-version = "0.1.1"
+version = "0.2.0"
 description = "Diagnose local development ports, processes, and connectivity issues with CLI and MCP support."
 readme = "README.md"
 license = { text = "MIT" }
